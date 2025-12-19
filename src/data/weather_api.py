@@ -2,9 +2,16 @@
 Weather data fetching from Open-Meteo API.
 """
 import pandas as pd
-import openmeteo_requests
-import requests_cache
-from retry_requests import retry
+
+# Optional imports so the module can be imported without the dependency.
+try:
+    import openmeteo_requests
+    import requests_cache
+    from retry_requests import retry
+except ImportError:  # pragma: no cover - optional dependency
+    openmeteo_requests = None
+    requests_cache = None
+    retry = None
 
 
 def fetch_weather_data(
@@ -27,6 +34,11 @@ def fetch_weather_data(
     Returns:
         DataFrame with hourly weather data
     """
+    if openmeteo_requests is None or requests_cache is None or retry is None:
+        raise ImportError(
+            "openmeteo_requests, requests_cache, and retry-requests are required. "
+            "Install with `pip install openmeteo-requests requests-cache retry-requests`."
+        )
     if variables is None:
         variables = [
             "temperature_2m", "wind_speed_10m", "snow_depth", "snowfall",

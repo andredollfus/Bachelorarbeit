@@ -9,11 +9,24 @@ Rule Sets:
 - Set A: Baseline (Current 23 rules without R4, R8, R9, R18, R26)
 - Set B: Simplified (17 rules, removes shortfall/t_spread/cloud-only rules)
 - Set C: Physics-Only (12 rules, pure meteorological features)
-- Set D: Hybrid (13 rules, physics + reliable ML signals)
+- Set D: Hybrid (12 rules, weather-only, stronger snowfall/depth cues)
 - Set E: Data-Driven (13 rules, best performing rules from explain_df)
+- Set FT-A through FT-E: Fine-tuned variants (imported from rule_sets_finetuned)
 """
 
 import numpy as np
+
+# Import fine-tuned rule sets
+try:
+    from .rule_sets_finetuned import (
+        RULE_SET_FT_A, RULE_SET_FT_B, RULE_SET_FT_C, 
+        RULE_SET_FT_D, RULE_SET_FT_E,
+        get_finetuned_metadata
+    )
+    FINETUNED_AVAILABLE = True
+except ImportError:
+    FINETUNED_AVAILABLE = False
+    RULE_SET_FT_A = RULE_SET_FT_B = RULE_SET_FT_C = RULE_SET_FT_D = RULE_SET_FT_E = None
 
 
 # =============================================================================
@@ -603,9 +616,9 @@ RULE_SET_C = [
 
 
 # =============================================================================
-# RULE SET D: HYBRID (13 Rules)
+# RULE SET D: HYBRID (12 Rules)
 # =============================================================================
-# Physics + reliable ML signals (shortfall as secondary indicator)
+# Weather-only hybrid with stronger snowfall and snow-depth cues
 
 RULE_SET_D = [
     # COMPLETE
@@ -618,7 +631,7 @@ RULE_SET_D = [
             ('wind_speed', 'calm')
         ],
         'output': 'complete',
-        'rationale': 'Physics + ML: Optimal snow conditions'
+        'rationale': 'Physics: Optimal snow conditions'
     },
     {
         'id': 'R2-D',
@@ -654,27 +667,37 @@ RULE_SET_D = [
     },
     {
         'id': 'R5-D',
-        'name': 'Moderate snow with high shortfall',
+        'name': 'Rapid snow depth increase with freezing temp',
         'conditions': [
-            ('snow_depth_today', 'moderate'),
-            ('shortfall', 'high')
+            ('snow_depth_increase', 'large'),
+            ('temp_2m', 'freezing')
         ],
         'output': 'heavy',
-        'rationale': 'ML signal: High power loss confirms snow coverage'
+        'rationale': 'Forecast cue: fast accumulation in freezing temps'
+    },
+    {
+        'id': 'R6-D',
+        'name': 'Moderate snowfall with existing snow depth',
+        'conditions': [
+            ('snowfall_2d', 'moderate'),
+            ('snow_depth_today', 'moderate')
+        ],
+        'output': 'heavy',
+        'rationale': 'Forecast cue: fresh snow on existing cover'
     },
     # MODERATE
     {
-        'id': 'R6-D',
-        'name': 'Medium shortfall with moderate snow',
+        'id': 'R7-D',
+        'name': 'Snow depth increase with near-zero temp',
         'conditions': [
-            ('shortfall', 'medium'),
-            ('snow_depth_today', 'moderate')
+            ('snow_depth_increase', 'medium'),
+            ('temp_2m', 'near0')
         ],
         'output': 'moderate',
-        'rationale': 'ML signal: Moderate power loss matches snow depth'
+        'rationale': 'Forecast cue: accumulation around freezing'
     },
     {
-        'id': 'R7-D',
+        'id': 'R8-D',
         'name': 'Light snowfall with cold temp',
         'conditions': [
             ('snowfall_2d', 'light'),
@@ -684,7 +707,7 @@ RULE_SET_D = [
         'rationale': 'Physics: Light snow in cold conditions'
     },
     {
-        'id': 'R8-D',
+        'id': 'R9-D',
         'name': 'Thin snow with freezing temp',
         'conditions': [
             ('snow_depth_today', 'thin'),
@@ -694,17 +717,6 @@ RULE_SET_D = [
         'rationale': 'Physics: Minimal snow maintained at freezing'
     },
     # LIGHT
-    {
-        'id': 'R9-D',
-        'name': 'Low shortfall with near-zero temp and medium irradiance',
-        'conditions': [
-            ('shortfall', 'low'),
-            ('temp_2m', 'near0'),
-            ('irradiance', 'medium')
-        ],
-        'output': 'light',
-        'rationale': 'ML signal: Low power loss indicates partial melting'
-    },
     {
         'id': 'R10-D',
         'name': 'Thin snow with strong wind',
@@ -718,16 +730,6 @@ RULE_SET_D = [
     # NONE
     {
         'id': 'R11-D',
-        'name': 'Warm temp with negligible shortfall',
-        'conditions': [
-            ('temp_2m', 'warm'),
-            ('shortfall', 'negligible')
-        ],
-        'output': 'none',
-        'rationale': 'Physics + ML: No snow and normal power'
-    },
-    {
-        'id': 'R12-D',
         'name': 'No snow depth and no snowfall',
         'conditions': [
             ('snow_depth_today', 'none'),
@@ -737,7 +739,7 @@ RULE_SET_D = [
         'rationale': 'Physics: No snow present'
     },
     {
-        'id': 'R13-D',
+        'id': 'R12-D',
         'name': 'Mild temp with high irradiance',
         'conditions': [
             ('temp_2m', 'mild'),
@@ -931,12 +933,12 @@ RULE_SET_METADATA = {
         'characteristics': 'Most interpretable, hard physics only'
     },
     'D': {
-        'name': 'Hybrid',
-        'description': 'Physics rules + shortfall as secondary ML signal',
-        'rule_count': 13,
-        'features': ['snowfall_2d', 'temp_2m', 'shortfall', 'snow_depth_today', 
-                     'irradiance', 'wind_speed'],
-        'characteristics': 'Balanced approach, uses shortfall carefully'
+        'name': 'Hybrid (No Shortfall)',
+        'description': 'Weather-only hybrid rules tuned for forecast mode',
+        'rule_count': 12,
+        'features': ['snowfall_2d', 'temp_2m', 'snow_depth_today',
+                     'snow_depth_increase', 'irradiance', 'wind_speed'],
+        'characteristics': 'Forecast-robust, emphasizes snowfall and depth change'
     },
     'E': {
         'name': 'Data-Driven',
@@ -971,8 +973,19 @@ def get_rule_set(set_id):
         'E': RULE_SET_E
     }
     
+    # Add fine-tuned rule sets if available
+    if FINETUNED_AVAILABLE:
+        rule_sets.update({
+            'FT-A': RULE_SET_FT_A,
+            'FT-B': RULE_SET_FT_B,
+            'FT-C': RULE_SET_FT_C,
+            'FT-D': RULE_SET_FT_D,
+            'FT-E': RULE_SET_FT_E
+        })
+    
     if set_id not in rule_sets:
-        raise ValueError(f"Unknown rule set ID: {set_id}. Must be one of {list(rule_sets.keys())}")
+        available = list(rule_sets.keys())
+        raise ValueError(f"Unknown rule set ID: {set_id}. Must be one of {available}")
     
     return rule_sets[set_id]
 
@@ -984,17 +997,27 @@ def get_metadata(set_id):
     Parameters
     ----------
     set_id : str
-        Rule set identifier ('A', 'B', 'C', 'D', or 'E')
+        Rule set identifier ('A', 'B', 'C', 'D', 'E', or 'FT-A' through 'FT-E')
     
     Returns
     -------
     dict
         Metadata dictionary
     """
-    if set_id not in RULE_SET_METADATA:
-        raise ValueError(f"Unknown rule set ID: {set_id}")
+    # Check baseline metadata first
+    if set_id in RULE_SET_METADATA:
+        return RULE_SET_METADATA[set_id]
     
-    return RULE_SET_METADATA[set_id]
+    # Check fine-tuned metadata
+    if FINETUNED_AVAILABLE and set_id.startswith('FT-'):
+        ft_metadata = get_finetuned_metadata()
+        if set_id in ft_metadata:
+            return ft_metadata[set_id]
+    
+    available = list(RULE_SET_METADATA.keys())
+    if FINETUNED_AVAILABLE:
+        available.extend(['FT-A', 'FT-B', 'FT-C', 'FT-D', 'FT-E'])
+    raise ValueError(f"Unknown rule set ID: {set_id}. Available: {available}")
 
 
 def list_all_rule_sets():
@@ -1006,4 +1029,10 @@ def list_all_rule_sets():
     dict
         Dictionary mapping set_id to metadata
     """
-    return RULE_SET_METADATA
+    all_metadata = RULE_SET_METADATA.copy()
+    
+    # Add fine-tuned metadata if available
+    if FINETUNED_AVAILABLE:
+        all_metadata.update(get_finetuned_metadata())
+    
+    return all_metadata

@@ -35,7 +35,7 @@ class FuzzySnowInference:
             - 'A': Baseline (current 23 rules)
             - 'B': Simplified (17 rules, no shortfall-only/t_spread)
             - 'C': Physics-Only (12 rules, pure meteorology)
-            - 'D': Hybrid (13 rules, physics + ML signals)
+            - 'D': Hybrid (12 rules, weather-only, shortfall removed)
             - 'E': Data-Driven (13 rules, best from explain_df)
         """
         self.snow_ctrl = None
@@ -58,20 +58,20 @@ class FuzzySnowInference:
         # INPUT VARIABLES (antecedents)
         # =====================================================================
         
-        # 1) Snowfall (mm in last 2 days)
+        # 1) Snowfall (mm in last 2 days) - forecast-tuned
         snowfall = ctrl.Antecedent(np.arange(0, 10, 0.1), 'snowfall_2d')
-        snowfall['none'] = fuzz.trimf(snowfall.universe, [0, 0, 0.2])
-        snowfall['light'] = fuzz.trimf(snowfall.universe, [0.1, 0.7, 1.5])
-        snowfall['moderate'] = fuzz.trimf(snowfall.universe, [1.0, 2.5, 4.0])
-        snowfall['heavy'] = fuzz.trapmf(snowfall.universe, [3.0, 5.0, 10, 10])
+        snowfall['none'] = fuzz.trimf(snowfall.universe, [0, 0, 0.1])
+        snowfall['light'] = fuzz.trimf(snowfall.universe, [0.05, 0.4, 1.0])
+        snowfall['moderate'] = fuzz.trimf(snowfall.universe, [0.8, 1.8, 3.2])
+        snowfall['heavy'] = fuzz.trapmf(snowfall.universe, [2.5, 4.0, 10, 10])
         
-        # 2) Temperature (°C)
+        # 2) Temperature (C) - forecast-tuned
         temp = ctrl.Antecedent(np.arange(-15, 20, 0.5), 'temp_2m')
-        temp['freezing'] = fuzz.trapmf(temp.universe, [-15, -15, -2, 0])
-        temp['near0'] = fuzz.trimf(temp.universe, [-2, 0, 2])
-        temp['cold'] = fuzz.trimf(temp.universe, [1, 4, 7])
-        temp['mild'] = fuzz.trimf(temp.universe, [5, 10, 15])
-        temp['warm'] = fuzz.trapmf(temp.universe, [12, 15, 20, 20])
+        temp['freezing'] = fuzz.trapmf(temp.universe, [-15, -15, -3, 1])
+        temp['near0'] = fuzz.trimf(temp.universe, [-3, 0, 3])
+        temp['cold'] = fuzz.trimf(temp.universe, [0, 3, 6])
+        temp['mild'] = fuzz.trimf(temp.universe, [4, 8, 12])
+        temp['warm'] = fuzz.trapmf(temp.universe, [10, 13, 20, 20])
         
         # 3) Shortfall (W)
         shortfall = ctrl.Antecedent(np.arange(0, 350000, 1000), 'shortfall')
@@ -81,20 +81,27 @@ class FuzzySnowInference:
         shortfall['high'] = fuzz.trimf(shortfall.universe, [180000, 250000, 300000])
         shortfall['very_high'] = fuzz.trapmf(shortfall.universe, [280000, 320000, 350000, 350000])
         
-        # 4) Snow depth (meters) - ground snow indicates environment
+        # 4) Snow depth (meters) - forecast-tuned
         snow_depth = ctrl.Antecedent(np.arange(0, 2, 0.01), 'snow_depth_today')
-        snow_depth['none'] = fuzz.trimf(snow_depth.universe, [0, 0, 0.02])
-        snow_depth['thin'] = fuzz.trimf(snow_depth.universe, [0.01, 0.05, 0.10])
-        snow_depth['moderate'] = fuzz.trimf(snow_depth.universe, [0.08, 0.20, 0.40])
-        snow_depth['deep'] = fuzz.trapmf(snow_depth.universe, [0.30, 0.50, 2, 2])
+        snow_depth['none'] = fuzz.trimf(snow_depth.universe, [0, 0, 0.01])
+        snow_depth['thin'] = fuzz.trimf(snow_depth.universe, [0.005, 0.03, 0.08])
+        snow_depth['moderate'] = fuzz.trimf(snow_depth.universe, [0.05, 0.15, 0.30])
+        snow_depth['deep'] = fuzz.trapmf(snow_depth.universe, [0.25, 0.40, 2, 2])
+
+        # 4b) Snow depth increase (meters/day)
+        snow_depth_inc = ctrl.Antecedent(np.arange(0, 0.30, 0.005), 'snow_depth_increase')
+        snow_depth_inc['none'] = fuzz.trimf(snow_depth_inc.universe, [0, 0, 0.005])
+        snow_depth_inc['small'] = fuzz.trimf(snow_depth_inc.universe, [0.003, 0.015, 0.035])
+        snow_depth_inc['medium'] = fuzz.trimf(snow_depth_inc.universe, [0.03, 0.06, 0.10])
+        snow_depth_inc['large'] = fuzz.trapmf(snow_depth_inc.universe, [0.08, 0.12, 0.30, 0.30])
         
-        # 5) Irradiance (W/m²) - sum of all radiation components
+        # 5) Irradiance (W/m2) - forecast-tuned
         irradiance = ctrl.Antecedent(np.arange(0, 1500, 10), 'irradiance')
-        irradiance['very_low'] = fuzz.trapmf(irradiance.universe, [0, 0, 50, 150])
-        irradiance['low'] = fuzz.trimf(irradiance.universe, [100, 250, 400])
-        irradiance['medium'] = fuzz.trimf(irradiance.universe, [300, 500, 700])
-        irradiance['high'] = fuzz.trimf(irradiance.universe, [600, 850, 1100])
-        irradiance['very_high'] = fuzz.trapmf(irradiance.universe, [1000, 1200, 1500, 1500])
+        irradiance['very_low'] = fuzz.trapmf(irradiance.universe, [0, 0, 30, 120])
+        irradiance['low'] = fuzz.trimf(irradiance.universe, [80, 200, 350])
+        irradiance['medium'] = fuzz.trimf(irradiance.universe, [250, 450, 650])
+        irradiance['high'] = fuzz.trimf(irradiance.universe, [550, 800, 1000])
+        irradiance['very_high'] = fuzz.trapmf(irradiance.universe, [900, 1100, 1500, 1500])
         
         # 6) Cloud cover (%)
         cloud = ctrl.Antecedent(np.arange(0, 101, 1), 'cloud_cover')
@@ -103,12 +110,12 @@ class FuzzySnowInference:
         cloud['mostly'] = fuzz.trimf(cloud.universe, [55, 75, 90])
         cloud['overcast'] = fuzz.trapmf(cloud.universe, [85, 95, 100, 100])
         
-        # 7) Wind speed (m/s)
+        # 7) Wind speed (m/s) - forecast-tuned
         wind = ctrl.Antecedent(np.arange(0, 25, 0.5), 'wind_speed')
-        wind['calm'] = fuzz.trapmf(wind.universe, [0, 0, 1, 3])
-        wind['light'] = fuzz.trimf(wind.universe, [2, 4, 6])
-        wind['moderate'] = fuzz.trimf(wind.universe, [5, 8, 11])
-        wind['strong'] = fuzz.trapmf(wind.universe, [10, 15, 25, 25])
+        wind['calm'] = fuzz.trapmf(wind.universe, [0, 0, 1.5, 4])
+        wind['light'] = fuzz.trimf(wind.universe, [3, 5, 7])
+        wind['moderate'] = fuzz.trimf(wind.universe, [6, 9, 12])
+        wind['strong'] = fuzz.trapmf(wind.universe, [11, 16, 25, 25])
         
         # 8) Temperature spread (°C) - for fog/inversion detection
         t_spread = ctrl.Antecedent(np.arange(0, 15, 0.5), 'temp_spread')
@@ -152,6 +159,8 @@ class FuzzySnowInference:
                     var = shortfall
                 elif var_name == 'snow_depth_today':
                     var = snow_depth
+                elif var_name == 'snow_depth_increase':
+                    var = snow_depth_inc
                 elif var_name == 'irradiance':
                     var = irradiance
                 elif var_name == 'cloud_cover':
@@ -197,6 +206,7 @@ class FuzzySnowInference:
             'temp_2m': temp,
             'shortfall': shortfall,
             'snow_depth_today': snow_depth,
+            'snow_depth_increase': snow_depth_inc,
             'irradiance': irradiance,
             'cloud_cover': cloud,
             'wind_speed': wind,
@@ -348,6 +358,8 @@ class FuzzySnowInference:
                 clipped_inputs[k] = float(np.clip(max(0, v), 0, 349000))
             elif k == 'snow_depth_today':
                 clipped_inputs[k] = float(np.clip(v, 0, 1.99))
+            elif k == 'snow_depth_increase':
+                clipped_inputs[k] = float(np.clip(max(0, v), 0, 0.29))
             elif k == 'irradiance':
                 clipped_inputs[k] = float(np.clip(v, 0, 1499))
             elif k == 'cloud_cover':
@@ -407,8 +419,9 @@ class FuzzySnowInference:
         return dict(
             snowfall_2d=float(np.clip(row['snowfall_2d'], 0, 9.9)),
             temp_2m=float(np.clip(row['temp_2m'], -14.9, 19.9)),
-            shortfall=float(np.clip(max(0, row['shortfall']), 0, 349000)),
+            shortfall=float(np.clip(max(0, row.get('shortfall', 0)), 0, 349000)),
             snow_depth_today=float(np.clip(row['snow_depth_today'], 0, 1.99)),
+            snow_depth_increase=float(np.clip(max(0, row.get('snow_depth_increase', 0)), 0, 0.29)),
             irradiance=float(np.clip(row['irradiance'], 0, 1499)),
             cloud_cover=float(np.clip(row['cloud_cover'], 0, 100)),
             wind_speed=float(np.clip(row['wind_speed'], 0, 24.9)),
@@ -422,13 +435,14 @@ class FuzzySnowInference:
         Args:
             row: Series with required features:
                 - snowfall_2d: cumulative snowfall last 2 days (mm)
-                - temp_2m: 2m temperature (°C)
+                - temp_2m: 2m temperature (C)
                 - shortfall: power shortfall (W)
                 - snow_depth_today: snow depth on ground (m)
-                - irradiance: total solar irradiance (W/m²)
+                - snow_depth_increase: day-over-day snow depth increase (m)
+                - irradiance: total solar irradiance (W/m2)
                 - cloud_cover: cloud cover percentage (%)
                 - wind_speed: wind speed (m/s)
-                - temp_spread: temperature spread (°C)
+                - temp_spread: temperature spread (C)
         
         Returns:
             float: Snow adhesion coefficient (0=clean, 1=fully covered)
@@ -446,9 +460,13 @@ class FuzzySnowInference:
             sim.compute()
             return float(sim.output['snow_adhesion'])
         except Exception:
-            # Fallback: use shortfall as proxy for adhesion
-            s = vals['shortfall']
-            return 0.9 if s > 200000 else 0.6 if s > 100000 else 0.3 if s > 30000 else 0.1
+            # Fallback: use weather-based heuristic (shortfall not available for forecasts)
+            if vals.get('snowfall_2d', 0) > 2 and vals.get('temp_2m', 10) < 0:
+                return 0.7  # Cold + heavy snow = likely adhesion
+            elif vals.get('snowfall_2d', 0) > 0 and vals.get('temp_2m', 10) < 2:
+                return 0.4  # Some snow + cold = moderate adhesion
+            else:
+                return 0.1  # Default: minimal adhesion
     
     def predict(self, df: pd.DataFrame) -> pd.Series:
         """

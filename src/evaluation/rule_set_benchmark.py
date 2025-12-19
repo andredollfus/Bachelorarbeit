@@ -147,6 +147,7 @@ class RuleSetBenchmark:
                     temp_2m=row['temp_2m'],
                     shortfall=row['shortfall'],
                     snow_depth_today=row['snow_depth_today'],
+                    snow_depth_increase=row.get('snow_depth_increase', 0),
                     irradiance=row['irradiance'],
                     cloud_cover=row['cloud_cover'],
                     wind_speed=row['wind_speed'],
